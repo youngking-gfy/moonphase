@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>月相塔罗</title>
+<link rel="stylesheet" href="src/styles.css">
+</head>
+<body class="tarot-mode" data-tarot-step="setup">
+<header class="studio-header">
+  <div class="studio-brand"><h1 lang="en">Moonphase<span>.</span></h1></div>
+  <nav class="studio-nav" aria-label="应用模式">
+    <button id="tarot-history" type="button" hidden>我的记录</button>
+  </nav>
+</header>
+<div class="studio-light" aria-hidden="true"></div>
+<main class="stage">
+  <i class="ground" id="ground"></i>
+  <div class="scene" id="scene">
+    <div class="flow" id="flow" aria-hidden="true"><svg class="rays" id="rays" viewBox="0 0 100 76"></svg></div>
+    <div class="pack" id="pack">
+      <div class="skin front" aria-hidden="true">
+        <span class="tag">Tear here ⟶</span><span class="lips"><i class="lip"></i></span>
+        <b class="mark">holo</b><span class="series">Series 01</span>
+        <div class="orb">
+        </div>
+        <span class="foot l">Card pack</span><span class="foot r">5 cards</span>
+      </div>
+      <div class="skin back" aria-hidden="true">
+        <i class="fin"></i><b class="mark sm">holo</b>
+        <p class="blurb">5 collectible cards<br>One holo in every pack</p>
+        <i class="code"></i>
+      </div>
+      <div class="flap" id="flap" aria-hidden="true"></div>
+      <button class="hit" id="hit" type="button" aria-label="撕开塔罗牌包" aria-describedby="pack-hint"></button>
+    </div>
+  </div>
+  <div id="tarot-positions" hidden aria-hidden="true"></div>
+  <canvas class="fx" id="fx" aria-hidden="true"></canvas>
+</main>
+<section id="tarot-setup" class="tarot-setup" aria-labelledby="tarot-heading" hidden>
+  <div class="tarot-intro">
+    <div class="tarot-intro-title">
+      <h2 id="tarot-heading">月相塔罗</h2>
+      <p>带着一个问题，或随心抽牌，留意此刻。</p>
+    </div>
+    <figure class="tarot-table-art">
+      <div class="tarot-orbit" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+      <button id="tarot-preview" type="button" aria-label="预览月相塔罗牌面" aria-pressed="false" aria-describedby="tarot-preview-caption">
+        <span class="tarot-display" aria-hidden="true">
+          <span class="tarot-preview-back tarot-back"><i class="holo"></i><i class="glare"></i><i class="glaze"></i></span>
+          <span class="tarot-preview-front"><img id="tarot-preview-art" alt="" draggable="false"><i class="holo"></i><i class="glare"></i><i class="glaze"></i></span>
+        </span>
+      </button>
+      <figcaption>
+        <b id="tarot-preview-name">月相牌背</b>
+        <span id="tarot-preview-caption">点按卡片翻面</span>
+      </figcaption>
+    </figure>
+    <form>
+      <fieldset>
+        <legend>选择牌阵</legend>
+        <label><input type="radio" name="spread" value="1" checked><span><b>单牌指引</b><small>当下提醒</small></span></label>
+        <label><input type="radio" name="spread" value="3"><span><b>三牌探索</b><small>现状 · 阻碍 · 下一步</small></span></label>
+      </fieldset>
+      <label class="tarot-question-label" for="tarot-question">想探索的问题 <small>选填</small></label>
+      <textarea id="tarot-question" name="question" rows="2" maxlength="180" placeholder="最近有什么值得我多留意？"></textarea>
+      <button type="submit" class="tarot-action primary">开始抽牌 <span aria-hidden="true">→</span></button>
+    </form>
+    <p class="tarot-note">22 张大阿卡那 · 用于自我反思</p>
+  </div>
+</section>
+<dialog id="tarot-dialog" aria-labelledby="tarot-dialog-title">
+  <div class="tarot-dialog-head">
+    <h2 id="tarot-dialog-title" tabindex="-1"></h2>
+    <button id="tarot-close" class="tarot-action" type="button">关闭</button>
+  </div>
+  <div id="tarot-content"></div>
+  <p id="tarot-feedback" role="status"></p>
+</dialog>
+<div class="studio-controls">
+  <p id="pack-hint">按住顶封横向拖动，或点击卡包</p>
+  <div class="studio-meter" id="tear-meter" aria-hidden="true"><i></i></div>
+  <button id="tarot-back" class="tarot-action" type="button" hidden>返回牌阵</button>
+  <button id="tarot-view" class="tarot-action primary" type="button" hidden>查看解读</button>
+  <button class="again" id="again" type="button" hidden>再开一包 <span aria-hidden="true">↻</span></button>
+</div>
+<button class="mute" id="mute" type="button" aria-label="静音" aria-pressed="false"><svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true"><path d="M4 9.5v5h3.5l4.5 4v-13l-4.5 4z" fill="currentColor"/><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><g class="on"><path d="M15.5 9.2a4 4 0 0 1 0 5.6"/><path d="M18.2 6.8a7.5 7.5 0 0 1 0 10.4"/></g><g class="off"><path d="m15.5 9.5 5 5m0-5-5 5"/></g></g></svg></button>
+<p class="sr" id="live" aria-live="polite"></p>
+
+<script defer src="src/tarot.js"></script>
+<script defer src="src/app.js"></script>
+</body>
+</html>

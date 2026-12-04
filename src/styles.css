@@ -1,0 +1,808 @@
+
+:root{
+  --bg:#e8e5df;--ink:#141414;--muted:#6f6f6b;
+  --pack:#2b3ff0;
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  --spring:linear(0,0.055,0.193,0.378,0.577,0.767,0.93,1.056,1.142,1.19,1.205,1.195,1.167,1.13,1.089,1.05,1.016,0.99,0.972,0.961,0.958,0.96,0.965,0.973,0.981,0.989,0.996,1.002,1.006,1.008,1);
+  /* pouch is 0.69:1; cards are 5:7 and a little narrower than the pouch so they fit inside it */
+  --ph:min(420px,58vh,58svh,120vw);--pw:calc(var(--ph)*.69);--cw:calc(var(--pw)*.84);--ch:calc(var(--cw)*1.4);
+  --crimp:calc(var(--ph)*.068);--d:16px;
+  --rainbow:repeating-linear-gradient(110deg,#ff7aa8 0%,#ffcf6b 5%,#a8ff8a 10%,#6be2ff 15%,#9b8cff 20%,#ff7aa8 25%);
+  /* thresholded noise: sparse white specks for glitter */
+  --glitter:url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='.8' seed='7' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 1 0 0 0 0 1 0 0 0 0 1 14 0 0 0 -8.6'/></filter><rect width='160' height='160' filter='url(%23g)'/></svg>");
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+html{overscroll-behavior:none;touch-action:manipulation;-webkit-text-size-adjust:100%}   /* no pull-to-refresh halfway through a tear */
+body{overflow:hidden;background:radial-gradient(120% 90% at 50% 38%,#f3f1ec,var(--bg) 58%,#d8d4cb);color:var(--ink);
+  font-family:-apple-system,"SF Pro Text",system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+i{font-style:normal}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+
+/* ---------- stage: one 3D context so the pack's front face can hide the cards inside it ---------- */
+.stage{position:fixed;inset:0;overflow:hidden;perspective:1400px;perspective-origin:50% 40%;user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}
+.scene{position:absolute;inset:0;transform-style:preserve-3d;pointer-events:none}   /* its own box is a plane at z=0 that would swallow presses on anything tilted behind it */
+.hit,.card{pointer-events:auto}
+.pack,.card{position:absolute;left:50%;top:50%;transform-style:preserve-3d;will-change:transform}
+.pack{width:var(--pw);height:var(--ph);margin:calc(var(--ph)/-2) 0 0 calc(var(--pw)/-2)}
+.ground{position:absolute;left:50%;top:50%;width:calc(var(--pw)*.95);height:calc(var(--pw)*.16);margin:calc(var(--pw)*-.08) 0 0 calc(var(--pw)*-.475);
+  border-radius:50%;background:radial-gradient(closest-side,rgb(30 25 15/.3),transparent);filter:blur(6px)}
+
+/* ---------- pouch skin: shared by both faces and the tear strip so the strip matches pixel for pixel ---------- */
+.skin{position:absolute;inset:0;backface-visibility:hidden;transform:translateZ(calc(var(--d)/2));--tooth:calc(var(--pw)/26);
+  background:
+    var(--shade,none) 0 0/100% 100%,   /* crumpled shadow above the bottom seal, drawn for each pack in script */
+    linear-gradient(90deg,transparent 91%,rgb(0 0 0/.14) 97.6%) 0 50%/100% calc(100% - 2*var(--crimp)) no-repeat,   /* the right side turns away from the light */
+    repeating-linear-gradient(90deg,rgb(0 0 0/.18) 0 1px,rgb(255 255 255/.08) 1px 2px,transparent 2px 5px) 0 0/100% var(--crimp) no-repeat,   /* heat-seal ridges */
+    repeating-linear-gradient(90deg,rgb(0 0 0/.18) 0 1px,rgb(255 255 255/.08) 1px 2px,transparent 2px 5px) 0 100%/100% var(--crimp) no-repeat,
+    var(--pack);
+  mask:   /* crimped teeth, and a filled body that sits a little narrower than its flat seals */
+    conic-gradient(from 135deg at 50% 0,#0000,#000 1deg 89deg,#0000 90deg) 0 0/var(--tooth) calc(var(--tooth)/2) repeat-x,
+    url("data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100' preserveAspectRatio='none'><path d='M0 0H100V5.6C100 8 97.6 7.6 97.6 10V90C97.6 92.4 100 92 100 94.4V100H0V94.4C0 92 2.4 92.4 2.4 90V10C2.4 7.6 0 8 0 5.6Z'/></svg>") 0 50%/100% calc(100% - var(--tooth)) no-repeat,
+    conic-gradient(from -45deg at 50% 100%,#0000,#000 1deg 89deg,#0000 90deg) 0 100%/var(--tooth) calc(var(--tooth)/2) repeat-x}
+.skin.back{transform:rotateY(180deg) translateZ(calc(var(--d)/2))}
+/* light on the foil, laid over the print so it reads as a reflection, not as part of the design. a glint runs down the left edge and
+   slides as the pack turns; a shine sits where the foil swells out under the top seal, its hot spot moving along it as the pack turns
+   and brightening as the top tips toward the light */
+.skin::before,.skin::after{content:"";position:absolute;inset:0;z-index:1;pointer-events:none}
+.skin::before{background:linear-gradient(90deg,transparent 2.4%,rgb(255 255 255/.7) 3%,rgb(255 255 255/.28) 5%,transparent 9%);
+  mask:linear-gradient(transparent 7%,#000 13% 48%,transparent 84%);translate:calc(var(--gx,0)*1%) 0;opacity:var(--gl,.8)}
+.skin::after{background:var(--shine,none) 0 0/100% 100%;opacity:var(--gt,.85);
+  mask:linear-gradient(90deg,rgb(0 0 0/.45),#000 40% 60%,rgb(0 0 0/.45)) calc(var(--gm,50)*1%) 0/250% 100%}
+.scene.flat{transform-style:flat;perspective:1400px;perspective-origin:50% 40%}   /* once out of the pack each card is its own layer, stacked in order, so cards can never cut through each other */
+.rim{position:absolute}   /* rounded sides, built in script */
+/* the rainbow flow pours out of the tear. it sits between the faces, so the wrapper hides where it starts and only the torn part lets it out.
+   it is a layer of its own that rides with the pack until the pack drops away */
+.flow{position:absolute;left:50%;top:50%;width:var(--pw);height:var(--ph);margin:calc(var(--ph)/-2) 0 0 calc(var(--pw)/-2);transform-style:preserve-3d;pointer-events:none}
+.rays{position:absolute;left:0;width:100%;top:calc(10.5% - var(--pw)*.6);height:calc(var(--pw)*.76);overflow:visible;opacity:0;transform:translateZ(-6px)}
+
+/* print */
+.tag{position:absolute;left:9%;top:calc(var(--crimp) + .9%);font:700 calc(var(--pw)*.029)/1 system-ui,sans-serif;letter-spacing:.16em;text-transform:uppercase;color:rgb(255 255 255/.74)}
+.mark{position:absolute;left:9%;top:15%;font:800 calc(var(--pw)*.17)/1 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;letter-spacing:-.045em;color:#fff}
+.series{position:absolute;right:9%;top:17.5%;font:600 calc(var(--pw)*.036)/1 system-ui,sans-serif;letter-spacing:.14em;text-transform:uppercase;color:rgb(255 255 255/.7)}
+.foot{position:absolute;bottom:calc(var(--crimp) + 3.4%);font:500 calc(var(--pw)*.042)/1 system-ui,sans-serif;color:rgb(255 255 255/.78)}
+.foot.l{left:9%}.foot.r{right:9%}
+/* the mascot: a chrome sparkle, modelled and rendered like the card characters. its colours shift a little as the pack tilts; eyes and mouth are live layers so it can blink and grimace */
+.orb{position:absolute;left:8%;width:84%;top:26.5%;aspect-ratio:1;transition:scale .35s var(--spring)}
+.body,.shade{position:absolute;inset:0;width:100%;height:100%}
+.orb .body{filter:hue-rotate(calc(var(--sh,0)*1deg))}
+.shade{translate:0 3.5%;filter:brightness(0) blur(calc(var(--pw)*.024));opacity:.34}
+.eye{position:absolute;transition:opacity .09s,scale .14s var(--ease-out)}
+.pupil{display:block;width:100%;height:auto;transition:scale .2s var(--ease-out)}
+.smile{position:absolute;height:auto;transition:opacity .08s,scale .2s var(--ease-out)}
+/* each character's own expression when its card is hovered */
+.joy{position:absolute;height:auto;opacity:0;scale:.7;transition:opacity .09s,scale .34s var(--spring)}
+.glad .joy{opacity:1;scale:1}
+.glad .eye,.glad .smile{opacity:0;scale:.7}
+/* pain while it is being torn: eyes screw shut into > <, a wobbly grimace, a bead of sweat, and the face trembles */
+.ouch{position:absolute;height:auto;opacity:0;scale:.6;transition:opacity .08s,scale .24s var(--spring)}
+.drip{position:absolute;height:auto;opacity:0;scale:.7;translate:0 -45%;transition:opacity .18s,scale .3s var(--spring),translate .5s var(--ease-out)}
+.held .orb{scale:1.06 .92;animation:tremble 90ms steps(2) infinite}   /* scrunches up */
+.held .eye{scale:1 0}
+.held .smile{opacity:0;scale:.3}
+.held .ouch{opacity:1;scale:1}
+.hurt .drip{opacity:1;scale:1;translate:0 0}   /* only while it hurts: let go and it gets over it */
+@keyframes tremble{50%{translate:1.2px -.8px}}
+@media (hover:hover) and (pointer:fine){.pack:has(.hit:hover) .pupil{scale:1.06}.pack:has(.hit:hover) .smile{scale:1.1}}
+.fin{position:absolute;left:45%;width:10%;top:0;bottom:0;
+  background:repeating-linear-gradient(rgb(0 0 0/.14) 0 1px,transparent 1px 4px),linear-gradient(90deg,rgb(0 0 0/.3),rgb(255 255 255/.18) 45%,rgb(0 0 0/.22))}
+.mark.sm{left:0;right:0;top:20%;text-align:center;font-size:calc(var(--pw)*.1)}
+.blurb{position:absolute;left:10%;right:10%;top:40%;margin:0;text-align:center;font:500 calc(var(--pw)*.044)/1.5 system-ui,sans-serif;color:rgb(255 255 255/.85)}
+.code{position:absolute;left:31%;right:31%;bottom:calc(var(--crimp) + 6%);height:10%;padding:6px 8px;border-radius:4px;
+  background:repeating-linear-gradient(90deg,#111 0 2px,#0000 2px 3px,#111 3px 4px,#0000 4px 7px,#111 7px 10px,#0000 10px 12px) content-box,#fff}
+
+/* tear strip: slices along its length, each bent a little further than the last so the loose end curls toward you and shows the silver inside of the foil */
+.flap{position:absolute;inset:0;transform-style:preserve-3d;visibility:hidden}
+.flap.on{visibility:visible}
+.ply{position:absolute;inset:0;transform-style:preserve-3d;transform-origin:0 0}
+.ply .front{transform:translateZ(.4px)}
+.skin.foil{transform:rotateY(180deg) translateZ(.4px);background:linear-gradient(97deg,#e3e8f2,#fff 12%,#cfd7e6 26%,#fff 44%,#dbe1ee 58%,#fff 76%,#d3dbe9)}
+.skin.foil::before,.skin.foil::after{display:none}
+.tone{position:absolute;inset:0;z-index:3;background:#0b0d1c;opacity:0}
+/* the torn edge: the bright metal layer of the foil, thin and uneven, casting a little shadow onto the print on the pack's side */
+.lips{position:absolute;inset:0;z-index:2;filter:drop-shadow(0 1.5px 1.2px rgb(0 0 0/.42))}
+.lip{position:absolute;inset:0;z-index:2;clip-path:polygon(0 0);background:linear-gradient(100deg,#f4f6fb,#fff 14%,#bfc8da 27%,#fff 42%,#c9d1e1 58%,#fbfcff 72%,#b9c2d4 86%,#eef1f7)}
+.hit{position:absolute;inset:-24px -16px -8px;margin:0;padding:0;border:0;border-radius:14px;   /* reaches past the edges: people grab a pack by its top */background:none;appearance:none;cursor:grab;touch-action:none;
+  transform:translateZ(calc(var(--d)/2 + 1px));-webkit-tap-highlight-color:transparent}
+.hit:focus-visible{outline:2px solid #0a84ff;outline-offset:8px}
+.held .hit,.tug .hit{cursor:grabbing}
+.tug .orb{scale:.95 1.07}   /* being pulled about doesn't hurt: it just stretches along */
+.card:focus{outline:none}
+.card:focus-visible .face{outline:2px solid #0a84ff;outline-offset:3px}
+
+/* ---------- cards ---------- */
+.card{width:var(--cw);height:var(--ch);margin:calc(var(--ch)/-2) 0 0 calc(var(--cw)/-2);touch-action:none;--px:50;--py:50;--hyp:0}
+.face,.slab{position:absolute;inset:0;border-radius:calc(var(--cw)*.05)}
+.slab{background:var(--edge);pointer-events:none}   /* stacked copies = real edge thickness when tilted */
+.slab:nth-child(1){transform:translateZ(-1.5px)}
+.slab:nth-child(2){transform:translateZ(-3px)}
+.slab:nth-child(3){transform:translateZ(-4.5px);box-shadow:0 26px 40px -16px rgb(20 16 40/.5)}
+.face{overflow:hidden;isolation:isolate;container-type:inline-size;background:var(--frame);color:var(--text)}
+.win{position:absolute;left:6%;right:6%;top:4.3%;height:60%;border-radius:4cqw;overflow:hidden;box-shadow:inset 0 2px 5px rgb(0 0 0/.35),inset 0 0 0 1px rgb(0 0 0/.12)}
+.drop{position:absolute;left:28%;right:28%;bottom:7%;height:8%;border-radius:50%;background:radial-gradient(closest-side,rgb(0 0 0/.5),transparent);filter:blur(1.5px);opacity:0;transition:opacity .4s}
+.out .drop{opacity:1}
+.name{position:absolute;left:7%;top:68.5%;font:700 9.5cqw/1 ui-rounded,"SF Pro Rounded",system-ui,sans-serif;letter-spacing:-.02em}
+.type{position:absolute;right:7%;top:69.5%;padding:1.6cqw 2.6cqw;border-radius:9cqw;background:rgb(127 127 127/.16);font:600 3.6cqw/1 system-ui,sans-serif;letter-spacing:.1em;text-transform:uppercase}
+.rule{position:absolute;left:7%;right:7%;top:83%;height:1px;background:currentColor;opacity:.15}
+.no,.rar{position:absolute;bottom:5.5%;font:500 3.8cqw/1 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+.no{left:7%;opacity:.6}.rar{right:7%;font-weight:600;opacity:.8}
+/* character lies flat while stacked in the pack, then stands up off the card once it is out */
+.pop{position:absolute;left:11%;width:78%;top:5.5%;aspect-ratio:1;transform:translateZ(.5px);transition:transform .7s var(--spring);pointer-events:none}
+.out .pop{transform:translateZ(calc(var(--cw)*.14))}
+.pop .body{filter:drop-shadow(0 3px 5px rgb(0 0 0/.3))}
+
+/* foil: rainbow follows the tilt, glitter specks catch it, glare sits where the light hits */
+.holo,.glare{position:absolute;inset:0;z-index:2;border-radius:inherit;pointer-events:none}
+.holo{background:var(--rainbow) calc(var(--px)*1%) calc(var(--py)*1%)/400% 400%;mix-blend-mode:color-dodge;opacity:calc(.3 + var(--hyp)*.6);filter:brightness(.7) contrast(1.5) saturate(1.4)}
+.holo::after{content:"";position:absolute;inset:0;border-radius:inherit;background:inherit;mask:var(--glitter) 0 0/140px 140px;filter:brightness(1.8)}
+.glare{background:radial-gradient(farthest-corner circle at calc(var(--px)*1%) calc(var(--py)*1%),rgb(255 255 255/.8),rgb(255 255 255/.12) 38%,rgb(0 0 0/.3));mix-blend-mode:overlay;opacity:calc(.25 + var(--hyp)*.55)}
+/* glaze: a thick clear coat over the whole card. two studio windows reflect in it and slide across as it tilts, a hot spot follows the light, and the coat pools bright along the top edge */
+.glaze{position:absolute;inset:0;z-index:3;border-radius:inherit;pointer-events:none;
+  box-shadow:inset 0 0 0 1px rgb(255 255 255/.28),inset 0 2px 1.5px rgb(255 255 255/.8),inset 0 -2px 4px rgb(0 0 0/.18);
+  background:radial-gradient(42% 26% at calc(var(--px)*1%) calc(var(--py)*1%),rgb(255 255 255/calc(.1 + var(--hyp)*.5)),#0000),linear-gradient(rgb(255 255 255/.24),#0000 16%)}
+.glaze::before{content:"";position:absolute;inset:0;border-radius:inherit;mask:linear-gradient(#000 30%,#0000 88%);
+  background:linear-gradient(112deg,#0000 44%,rgb(255 255 255/.4) 44.4%,rgb(255 255 255/.13) 52%,#0000 52.4%,#0000 54%,rgb(255 255 255/.22) 54.3%,rgb(255 255 255/.05) 56.4%,#0000 56.7%) calc((100 - var(--px))*1%) 0/220% 100%}
+.common{--frame:linear-gradient(165deg,#fdfcf9,#ebe8e1);--text:#1b1a17;--edge:#cfcac0}
+.common .holo{inset:4.3% 6% 35.7%;border-radius:4cqw;mask:var(--glitter) 0 0/110px 110px;opacity:calc(.55 + var(--hyp)*.45)}   /* glitter on the art only */
+.common .holo::after{display:none}
+.rare{--frame:linear-gradient(165deg,#272d63,#11142e);--text:#eef0ff;--edge:#0b0d20}
+.ultra{--frame:linear-gradient(135deg,#f9e7a8,#d6a43a 28%,#fff2c4 50%,#c38a26 72%,#f4d57e);--text:#3a2600;--edge:#94661a}
+.ultra .holo{mix-blend-mode:overlay;opacity:calc(.5 + var(--hyp)*.5);
+  background:repeating-conic-gradient(from calc(var(--px)*1deg) at 50% 40%,#0000 0 3deg,rgb(255 255 255/.45) 4deg 5deg,#0000 6deg 10deg),var(--rainbow) calc(var(--px)*1%) calc(var(--py)*1%)/400% 400%}
+.blip{--frame:linear-gradient(165deg,#ffe8dc,#f9c9b3);--edge:#dba68f}
+.cubit{--frame:linear-gradient(165deg,#ecf8cd,#c9e6a2);--edge:#a4c37a}
+.blip .win{background:repeating-radial-gradient(circle at 50% 62%,#ffb59c 0 7%,#ffa384 7% 14%)}
+.cubit .win{background:repeating-linear-gradient(30deg,rgb(255 255 255/.14) 0 1px,#0000 1px 16px),repeating-linear-gradient(150deg,rgb(255 255 255/.14) 0 1px,#0000 1px 16px),linear-gradient(#1f8a6f,#0f5446)}
+.facet .win{background:radial-gradient(circle at 50% 42%,#7d66ff,#2c1f86 55%,#160f4a)}
+.ringo .win{background:radial-gradient(circle,#fff 0 1px,#0000 1.6px) 0 0/26px 26px,radial-gradient(circle,rgb(255 255 255/.6) 0 .8px,#0000 1.3px) 13px 9px/19px 19px,linear-gradient(165deg,#0a1033,#1f34c8)}
+.nova .win{background:radial-gradient(circle at 50% 56%,rgb(255 232 160/.95),#0000 55%),repeating-conic-gradient(from 0deg at 50% 56%,#ff5fa2 0 7.5deg,#ff8f5c 7.5deg 15deg)}
+
+/* confetti */
+.fx{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}   /* all the confetti on one canvas: 240 moving elements would each be a layer of their own */
+
+/* ---------- chrome ---------- */
+.again{position:fixed;left:50%;bottom:max(24px,5vh);translate:-50% 0;white-space:nowrap;-webkit-tap-highlight-color:transparent;font:inherit;font-size:15px;padding:12px 18px;border-radius:12px;background:#fff;color:var(--ink);cursor:pointer;
+  border:1px solid rgb(0 0 0/.1);box-shadow:0 1px 0 rgb(255 255 255/.9) inset,0 -1px 0 rgb(0 0 0/.04) inset,0 1px 2px rgb(0 0 0/.06),0 10px 24px -12px rgb(0 0 0/.25);
+  transition:opacity .3s var(--ease-out),scale .16s var(--ease-out)}
+@starting-style{.again{opacity:0}}
+.again:active{scale:.97}
+.again:focus-visible{outline:2px solid #0a84ff;outline-offset:3px}
+.mute{-webkit-tap-highlight-color:transparent;position:fixed;right:16px;top:16px;width:44px;height:44px;display:grid;place-items:center;padding:0;border:0;border-radius:50%;background:rgb(255 255 255/.72);color:var(--ink);cursor:pointer;transition:scale .16s cubic-bezier(.23,1,.32,1),background-color .16s}
+.mute:active{scale:.94}
+.mute:focus-visible{outline:2px solid #0a84ff;outline-offset:3px}
+.mute .off,.mute[aria-pressed="true"] .on{display:none}
+.mute[aria-pressed="true"] .off{display:block}
+@media (hover:hover) and (pointer:fine){.mute:hover{background:#fff}}
+@media (pointer:coarse){   /* phones: a card's thickness needs only one edge layer at this size, and the pack's colour shimmer is a filter redrawn on every tilt */
+  .slab:nth-child(-n+2){display:none}
+  .orb .body{filter:none}
+}
+
+@media (prefers-reduced-motion:reduce){
+  .held .orb{animation:none}
+  .card .face,.card .pop{transition:opacity .25s ease}
+  @starting-style{.card .face,.card .pop{opacity:0}}
+}
+
+/* The studio stays outside the shared 3D scene, so it cannot intercept a pull. */
+body{color-scheme:dark;background:#10111c;color:#f5f2ff}
+.studio-light{position:fixed;inset:0;pointer-events:none;
+  background:
+    radial-gradient(ellipse at 50% 43%,rgb(104 102 184/.30),transparent 49%),
+    radial-gradient(ellipse at 75% 95%,rgb(68 57 123/.22),transparent 60%),
+    linear-gradient(145deg,#171928,#0c0d16 75%)}
+.studio-light::after{content:"";position:absolute;inset:0;background:
+  linear-gradient(90deg,#cbc4ff12 1px,transparent 1px),
+  linear-gradient(#cbc4ff12 1px,transparent 1px);
+  background-size:44px 44px;mask-image:radial-gradient(ellipse at 50% 50%,#000,transparent 68%)}
+.studio-header{position:fixed;inset:max(15px,env(safe-area-inset-top)) clamp(16px,4vw,64px) auto;z-index:2;
+  pointer-events:none;min-height:58px;border-bottom:1px solid #d7d0ff29;display:flex;align-items:center}
+.studio-brand{display:flex;align-items:center;gap:14px}
+.studio-brand h1{margin:0;font:800 clamp(23px,2.6vw,36px)/1 system-ui,sans-serif;letter-spacing:-.08em}
+.studio-brand h1 span{color:#b2a4ff}
+.studio-brand p{margin:0;color:#d4ccec;font-size:13px;letter-spacing:.11em}
+.ground{background:radial-gradient(closest-side,#000b,transparent);filter:blur(9px)}
+.studio-controls{position:fixed;z-index:2;inset:auto 8px max(20px,env(safe-area-inset-bottom)) 8px;
+  display:grid;justify-items:center;gap:10px;text-align:center;pointer-events:none}
+body:is([data-pack-state="sealed"],[data-pack-state="tearing"],[data-pack-state="partial"],[data-pack-state="finishing"]) .studio-controls{
+  top:calc(50% + var(--ph) / 2 + clamp(22px,4vh,38px));bottom:auto}
+#pack-hint{margin:0;color:#e2dbf6;font-size:13px;line-height:1.5;text-shadow:0 1px 6px #080810}
+.studio-meter{width:clamp(112px,18vw,180px);height:3px;background:#c6bbff30;border-radius:4px;overflow:hidden;
+  opacity:0;transition:opacity .22s}
+.studio-meter i{display:block;width:100%;height:100%;background:linear-gradient(90deg,#ad99ff,#e8e1ff);
+  transform:scaleX(var(--torn,0));transform-origin:left}
+body:is([data-pack-state="tearing"],[data-pack-state="partial"],[data-pack-state="finishing"]) .studio-meter{opacity:1}
+body:is([data-pack-state="opening"],[data-pack-state="spread"]) .studio-meter{display:none}
+.studio-controls .again{position:static;translate:none;min-height:44px;padding:9px 17px;
+  border:1px solid #d5caff70;border-radius:8px;background:#e7dfff;color:#211a3a;pointer-events:auto}
+.studio-controls .again span{margin-left:6px}
+.studio-controls .again:hover{background:#fff}
+.mute{top:max(21px,calc(env(safe-area-inset-top) + 6px));right:clamp(16px,4vw,64px);z-index:3;color:#f4edff;
+  background:#a99be81a;border:1px solid #d7d0ff3a}
+.mute:hover{background:#a99be84d}
+.mute:focus-visible,.studio-controls .again:focus-visible{outline-color:#d4c3ff}
+.tag{font-size:clamp(8px,calc(var(--pw)*.034),11px);color:#fff;text-shadow:0 1px 3px #0009}
+.skin.foil{background:
+  repeating-linear-gradient(87deg,#c4d8ff00 0 3px,#a4b5dd42 4px,#ffffff60 5px,#c4d8ff00 7px),
+  linear-gradient(107deg,#656e91,#eaf3ff 15%,#9aa8c9 30%,#fff 47%,#b2bdde 61%,#f8f6ff 76%,#808bad)}
+.lip{background:linear-gradient(102deg,#bac9f6,#fff 19%,#8c9eca 30%,#fff 47%,#d9ddff 62%,#fff 82%,#a4b4d8)}
+@media (max-height:550px){
+  .studio-header{min-height:48px}
+  .studio-controls{bottom:9px;gap:5px}
+}
+@media (prefers-reduced-motion:reduce){.studio-meter{transition:none}}
+
+
+
+[hidden]{display:none!important}
+.studio-nav{margin-left:auto;padding-right:62px;display:flex;align-items:center;gap:10px;pointer-events:auto}
+.studio-nav :is(a,button){font:inherit;font-size:13px;background:transparent;border:0;color:#e3dcff;text-decoration:none;padding:10px 9px;cursor:pointer;border-radius:5px}
+.studio-nav :is(a,button):hover{background:#d7c9ff20}
+.tarot-mode{--gold:#efd29c;--gold-line:#dbb98660}
+.tarot-mode .studio-light{background:radial-gradient(ellipse at 62% 45%,#372743,transparent 60%),linear-gradient(135deg,#1b1628,#11111c 82%)}
+.tarot-mode .studio-brand h1 span{color:var(--gold)}
+.tarot-mode[data-tarot-step="setup"] .stage,
+.tarot-mode[data-tarot-step="setup"] .studio-controls{visibility:hidden}
+.tarot-mode[data-tarot-step="setup"]{overflow:auto}
+.tarot-mode .pack{--pack:#473257!important}
+.tarot-setup{position:relative;z-index:1;width:min(100% - 56px,950px);margin:auto;min-height:100svh;padding:106px 0 38px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,.78fr);gap:clamp(24px,8vw,114px);align-items:center;animation:tarot-enter .46s ease-out both}
+@keyframes tarot-enter{from{opacity:0;transform:translateY(10px)}}
+.tarot-intro h2{font-family:"Songti SC",SimSun,Georgia,serif;font-size:clamp(39px,6vw,74px);font-weight:600;letter-spacing:.08em;line-height:1.2;margin:0;color:#fff1d9}
+.tarot-intro>p{margin:12px 0 25px;color:#dcd1e4;line-height:1.55;font-size:15px}
+.tarot-intro form{display:grid;gap:12px}
+.tarot-intro fieldset{margin:0 0 3px;padding:0;border:0;display:grid;grid-template-columns:1fr 1fr;gap:10px;min-width:0}
+.tarot-intro legend,.tarot-question-label{margin-bottom:7px;font-size:14px;color:#f0e5f2}
+.tarot-intro fieldset label{position:relative;cursor:pointer}
+.tarot-intro input[type="radio"]{position:absolute;opacity:0}
+.tarot-intro fieldset span{display:grid;gap:5px;min-height:74px;border:1px solid #c3aecd56;padding:12px;border-radius:8px;background:#242034;color:#fff1dd}
+.tarot-intro fieldset :checked+span{border-color:var(--gold);background:#503951;box-shadow:inset 0 0 0 1px #f5dbaa32}
+.tarot-intro :is(input,textarea,button):focus-visible,.studio-nav :is(button,a):focus-visible,.tarot-action:focus-visible,.tarot-record:focus-visible{outline:2px solid var(--gold,#efd29c);outline-offset:3px}
+.tarot-intro input:focus-visible+span{outline:2px solid var(--gold);outline-offset:3px}
+.tarot-intro small{font-size:12px;color:#d8c9dc}
+.tarot-question-label{margin:0}
+.tarot-intro textarea{resize:vertical;width:100%;min-height:65px;max-height:150px;border:1px solid #bba4cc69;border-radius:8px;background:#1f1b2b;padding:11px;color:#f9eef9;font:inherit;font-size:15px}
+.tarot-intro textarea::placeholder{color:#baadbf}
+.tarot-action,.tarot-record{border:1px solid #d6bce069;border-radius:8px;cursor:pointer;color:#f3e8ed;background:#30263f;font:inherit;font-size:14px;min-height:44px;padding:9px 15px}
+.tarot-action.primary{background:var(--gold,#efd29c);border-color:var(--gold,#efd29c);color:#26192a;font-weight:700}
+.tarot-action:hover,.tarot-record:hover{filter:brightness(1.15)}
+.tarot-action:disabled{opacity:.7;cursor:default}
+.tarot-intro .primary{display:flex;justify-content:space-between}
+.tarot-note,.tarot-intro .tarot-note{font-size:13px;color:#d2c0d6}
+.tarot-table-art{display:grid;place-items:center;min-height:450px;background:radial-gradient(ellipse at center,#6f4a7660,transparent 70%);perspective:750px}
+.tarot-display{position:relative;width:min(78%,238px);aspect-ratio:5/8;border-radius:14px;transform:rotate(-10deg) rotateY(-12deg);box-shadow:18px 27px 48px #0f0a17}
+.tarot-card{cursor:pointer;--edge:#634b69}
+.tarot-card .tarot-flip{overflow:visible;isolation:auto;container-type:normal;transform-style:preserve-3d;transition:transform .56s cubic-bezier(.25,.72,.2,1)}
+.tarot-revealed .tarot-flip{transform:rotateY(180deg)}
+.tarot-side{position:absolute;inset:0;border-radius:inherit;backface-visibility:hidden}
+.tarot-front{transform:rotateY(180deg);background:radial-gradient(ellipse at 50% 20%,#69486a,#302037 74%);border:1px solid #f4d49da3;color:#fae0ad;display:grid;grid-template-rows:66% 1fr;text-align:center}
+.tarot-card-art{margin:12% 13% 1%;border:1px solid #dcba8b91;border-radius:50%;display:grid;place-items:center;font:normal clamp(32px,7vw,105px)/1 Georgia,serif;background:repeating-conic-gradient(#e9c28635 0 1deg,transparent 1deg 24deg)}
+.tarot-card-art.reversed{transform:rotate(180deg)}
+.tarot-card-title{display:grid;align-content:center;gap:3%;line-height:1.1}
+.tarot-card-title small{font-size:clamp(10px,1vw,13px);letter-spacing:.05em}
+.tarot-card-title b{font-size:clamp(17px,2vw,29px)}
+.tarot-card-title span{font-size:16px}
+.tarot-card:focus-visible{outline:2px solid var(--gold);outline-offset:5px;border-radius:12px}
+.tarot-mode .studio-controls button{pointer-events:auto}
+.tarot-mode .studio-controls .again{background:#241b32;color:#f4e1c0;border-color:#c9a98282}
+#tarot-dialog{--gold:#efd29c;width:min(640px,calc(100% - 30px));max-height:min(82svh,760px);padding:22px clamp(16px,4vw,29px);border:1px solid #c4a2658a;border-radius:14px;background:#221b2f;color:#fbf1fd}
+#tarot-dialog::backdrop{background:#100b17cc}
+.tarot-dialog-head{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:18px}
+.tarot-dialog-head h2{margin:0;color:#f9e5be}
+.tarot-dialog-head h2:focus{outline:0}
+.tarot-question{padding:11px 14px;border-left:2px solid #d9b889;background:#373047;white-space:pre-wrap;overflow-wrap:anywhere}
+.tarot-interpretation{display:grid;grid-template-columns:42px 1fr;gap:12px;border-block-start:1px solid #e3bff333;padding:13px 0}
+.tarot-reading-icon{display:grid;place-items:center;width:42px;height:50px;font-size:27px;color:#f4d398;background:#3b2a49;border-radius:6px}
+.tarot-interpretation h3{margin:0 0 5px;font-size:16px;color:#f6dfbc}
+.tarot-interpretation p{margin:8px 0;line-height:1.65}
+.tarot-prompt{color:#edd4a9}
+.tarot-record{width:100%;display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;margin-top:7px;overflow-wrap:anywhere}
+.tarot-record small{flex:none;color:#ddcde4}
+#tarot-feedback{margin:9px 0 0;color:#f3dfb6;font-size:14px}
+@media (max-width:660px){
+  .studio-nav{padding-right:48px;gap:0}
+  .studio-nav :is(a,button){padding-inline:6px}
+  .tarot-mode .studio-brand p{display:none}
+  .tarot-setup{width:min(calc(100% - 36px),460px);padding-top:91px;grid-template-columns:1fr;gap:12px;min-height:auto}
+  .tarot-table-art{display:none}
+  .tarot-card-title small{display:none}
+  .tarot-card-title b{font-size:clamp(25px,5vw,35px)}
+  .tarot-card-title span{font-size:23px}
+  .tarot-record{align-items:flex-start;flex-direction:column;gap:3px}
+}
+@media (prefers-reduced-motion:reduce){.tarot-setup{animation:none}.tarot-card .tarot-flip{transition:none}}
+
+
+.tarot-mode .sr{position:fixed;top:0;left:0;margin:0}
+.tarot-mode[data-tarot-step="setup"] .studio-header{background:#1a1627f2}
+
+.tarot-card-art{font-size:clamp(55px,7vw,105px)}
+.tarot-display{box-shadow:inset 1px 1px 0 #f9dfa27d,2px 2px 0 #513854,4px 4px 0 #24182e,19px 28px 48px #0f0a17}
+
+.tarot-mode .fx{mask-image:linear-gradient(#000 68%,transparent 86%)}
+.tarot-mode #pack-hint{background:#181224ed;border-radius:5px;padding:4px 9px}
+.tarot-mode:is([data-pack-state="finishing"],[data-pack-state="opening"]) #tarot-back{display:none}
+.tarot-card:focus-visible .face{outline:none}
+.tarot-mode .pack .orb {
+  display:block;
+  border-radius:50%;
+  background:var(--tarot-pack-art) center / cover no-repeat;
+  box-shadow:0 0 20px #db964660,inset 0 0 18px #28182a;
+}
+.tarot-mode .pack .mark{color:#ffebc6;letter-spacing:.06em;font-size:calc(var(--pw)*.108)}
+.tarot-mode .pack :is(.tag,.foot){color:#fff1d8;font-weight:700;letter-spacing:.015em}
+.tarot-mode .pack .foot{font-size:calc(var(--pw)*.052)}
+.tarot-mode .pack .tag{font-size:calc(var(--pw)*.055)}
+.tarot-front {
+  overflow: hidden;
+  grid-template-rows: minmax(0, 1fr) auto;
+  background: #211827;
+}
+.tarot-card-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  border: 0;
+  border-radius: 0;
+  object-fit: cover;
+  object-position: center 44%;
+  background: #211827;
+}
+.tarot-card-title {
+  gap: 2px;
+  padding: 5px 3px 7px;
+  border-top: 1px solid #cfaa7177;
+}
+.tarot-card-title span { color: #ead6b9; }
+.tarot-reading-icon {
+  width: 42px;
+  height: 60px;
+  object-fit: cover;
+  outline: 1px solid #cfaa7177;
+}
+.tarot-reading-icon.reversed { transform: rotate(180deg); }
+@media (max-width: 660px) {
+  .tarot-card-title { gap: 3px; padding-block: 6px 9px; }
+}
+
+
+
+/* Paint the existing collection foil over the picture. Type is printed on the frame below. */
+.tarot-art-frame {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+.tarot-art-frame :is(.holo, .glare, .glaze) { opacity: 0; transition: opacity .24s ease; }
+.tarot-art-frame .glaze { opacity: .46; }
+.tarot-revealed:is(.glad, :focus-visible) .holo { opacity: calc(.3 + var(--hyp) * .6); }
+.tarot-revealed:is(.glad, :focus-visible) .glare { opacity: calc(.25 + var(--hyp) * .55); }
+.tarot-revealed:is(.glad, :focus-visible) .glaze { opacity: 1; }
+@media (prefers-reduced-motion: reduce) {
+  .tarot-art-frame :is(.holo, .glare, .glaze) { transition: none; }
+}
+
+/* Both sides use the same copper edge and optical coating. */
+.tarot-back, .tarot-front, .tarot-display { container-type: inline-size; }
+.tarot-back {
+  overflow: hidden;
+  isolation: isolate;
+  border: 1px solid #d5ab71;
+  background: var(--tarot-back-art) center / 100% 100% no-repeat #100e20;
+  box-shadow: 0 7px 18px #09071480;
+}
+.tarot-back::after {
+  content: "";
+  position: absolute;
+  z-index: 4;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px #f5d6a17d, inset 0 0 12px #0b081955;
+  pointer-events: none;
+}
+.tarot-card .tarot-back :is(.holo, .glare) {
+  opacity: 0;
+  transition: opacity .24s ease;
+}
+.tarot-card .tarot-back .glaze { opacity: .42; }
+.tarot-card:not(.tarot-revealed):is(.glad, :focus-visible) .tarot-back .holo {
+  opacity: calc(.33 + var(--hyp) * .45);
+}
+.tarot-card:not(.tarot-revealed):is(.glad, :focus-visible) .tarot-back .glare {
+  opacity: calc(.25 + var(--hyp) * .46);
+}
+.tarot-card:not(.tarot-revealed):is(.glad, :focus-visible) .tarot-back .glaze { opacity: .85; }
+@media (prefers-reduced-motion: reduce) {
+  .tarot-card .tarot-back :is(.holo, .glare) { transition: none; }
+}
+.tarot-card-title {
+  color: #ffedcb;
+  background: #171326;
+  padding: 2.2% 2.5% 3%;
+  gap: 1px;
+  font-family: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+}
+.tarot-card-title b { font-size: 12cqw; line-height: 1.14; letter-spacing: .045em; }
+.tarot-card-title span { font-size: 7.7cqw; font-weight: 700; }
+
+#tarot-dialog { width: min(700px, calc(100% - 28px)); }
+.tarot-summary {
+  padding: 14px 16px;
+  margin: 0 0 16px;
+  border: 1px solid #cfad785c;
+  border-radius: 8px;
+  background: #32283f;
+}
+.tarot-summary h3 { margin: 0 0 6px; color: #f8dfb1; font-size: 17px; }
+.tarot-summary p { margin: 5px 0; line-height: 1.65; }
+.tarot-interpretation { grid-template-columns: 52px minmax(0, 1fr); gap: 15px; padding-block: 17px; }
+.tarot-reading-icon { width: 52px; height: 74px; }
+.tarot-interpretation .tarot-keywords {
+  margin: 4px 0 12px;
+  color: #e9c997;
+  font-size: 13px;
+  letter-spacing: .045em;
+}
+.tarot-reading-label { color: #f2d3a4; font-size: .9em; margin-inline-end: .65em; }
+.tarot-sources { margin: 6px 0 16px; color: #d9cce1; font-size: 13px; line-height: 1.6; }
+.tarot-sources summary { color: #e7cc9f; cursor: pointer; }
+.tarot-sources a { color: #e7cc9f; text-underline-offset: .18em; }
+.tarot-sources ul { padding-inline-start: 1.4em; }
+@media (max-width: 480px) {
+  .tarot-interpretation { grid-template-columns: 37px minmax(0, 1fr); gap: 10px; }
+  .tarot-reading-icon { width: 37px; height: 53px; }
+  .tarot-summary { padding: 12px; }
+}
+
+
+@font-face {
+  font-family: Moon Song;
+  src: url(../assets/fonts/moon-song.woff2) format("woff2");
+  font-weight: 600 800;
+  font-display: swap;
+}
+@font-face {
+  font-family: Moon Cinzel;
+  src: url(../assets/fonts/moon-cinzel.woff2) format("woff2");
+  font-weight: 500 700;
+  font-display: swap;
+}
+.tarot-mode {
+  --moon-serif: "Moon Song", "Songti SC", "Noto Serif SC", SimSun, serif;
+  --moon-latin: "Moon Cinzel", Georgia, serif;
+  --moon-bg: #121323;
+  --moon-panel: #181827;
+  --moon-ink: #fff0d3;
+  --moon-muted: #c9bec5;
+  --moon-line: #b48b5d65;
+  --moon-halo: #7460a146;
+  --gold: #f0cd94;
+}
+.tarot-mode[data-tarot-theme="print"] {
+  --moon-bg: #181210;
+  --moon-panel: #261b17;
+  --moon-ink: #ffe8c7;
+  --moon-muted: #dbbdaa;
+  --moon-line: #be835c7a;
+  --moon-halo: #b16c4054;
+  --gold: #efb77d;
+}
+.tarot-mode[data-tarot-theme="gallery"] {
+  --moon-bg: #10191d;
+  --moon-panel: #18272b;
+  --moon-ink: #ecf1df;
+  --moon-muted: #c0d0c9;
+  --moon-line: #91b6a676;
+  --moon-halo: #6ea59455;
+  --gold: #c6dbb7;
+}
+.tarot-mode .studio-light {
+  background: radial-gradient(ellipse at 68% 48%, var(--moon-halo), transparent 60%), var(--moon-bg);
+}
+.tarot-mode[data-tarot-step="setup"] .studio-header { background: var(--moon-bg); }
+.tarot-mode .studio-brand h1 { font-family: var(--moon-latin); letter-spacing: 0; }
+.tarot-setup {
+  --tarot-home-font: "Microsoft YaHei UI", "PingFang SC", "Noto Sans CJK SC", system-ui, sans-serif;
+  width: min(calc(100% - 96px), 1180px);
+  grid-template-columns: minmax(0, .84fr) minmax(0, 1fr);
+  grid-template-areas: "title art" "form art" "note art";
+  align-content: center;
+  gap: 0 clamp(36px, 7vw, 105px);
+  font-family: var(--tarot-home-font);
+}
+.tarot-intro { display: contents; }
+.tarot-intro-title { grid-area: title; align-self: end; }
+.tarot-intro form { grid-area: form; }
+.tarot-intro .tarot-note { grid-area: note; align-self: start; margin-block: 12px 0; }
+.tarot-table-art { grid-area: art; }
+.tarot-intro-title::before {
+  content: "";
+  display: block;
+  width: 42px;
+  height: 2px;
+  margin-bottom: 20px;
+  background: var(--gold);
+}
+.tarot-intro h2 {
+  font: 600 clamp(42px, 5.7vw, 79px)/1.16 var(--tarot-home-font);
+  letter-spacing: .09em;
+  color: var(--moon-ink);
+}
+.tarot-intro-title p { margin: 18px 0 29px; color: var(--moon-muted); font-size: 16px; line-height: 1.65; }
+.tarot-question-label small { margin-inline-start: .45em; color: var(--moon-muted); }
+.tarot-intro fieldset span, .tarot-intro textarea {
+  border-radius: 6px;
+  background: var(--moon-panel);
+  border-color: var(--moon-line);
+}
+.tarot-intro fieldset span {
+  position: relative;
+  align-content: center;
+  height: 100%;
+  min-height: 82px;
+  padding: 12px 30px 12px 14px;
+  transition: background-color .18s ease, border-color .18s ease;
+}
+.tarot-intro fieldset span::after {
+  content: "";
+  position: absolute;
+  inset: 14px 12px auto auto;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--moon-muted);
+  border-radius: 50%;
+}
+.tarot-intro fieldset :checked + span {
+  background: color-mix(in srgb, var(--moon-panel) 87%, var(--gold));
+}
+.tarot-intro fieldset :checked + span::after {
+  border-color: var(--gold);
+  background: radial-gradient(circle, var(--gold) 0 4px, transparent 4.5px);
+}
+.tarot-mode .tarot-dialog-head h2 {
+  font-family: var(--moon-serif);
+  font-weight: 750;
+}
+.tarot-intro fieldset b { font-size: 17px; font-weight: 650; }
+.tarot-intro .primary {
+  min-height: 52px;
+  align-items: center;
+  margin-top: 2px;
+  padding-inline: 16px;
+  border-radius: 6px;
+  background: var(--gold);
+  font-size: 17px;
+  font-weight: 700;
+}
+.tarot-intro .primary span { font: 400 22px/1 system-ui, sans-serif; transition: translate .18s ease; }
+@media (hover: hover) {
+  .tarot-intro fieldset label:hover span { border-color: var(--gold); }
+  .tarot-intro .primary:hover span { translate: 4px 0; }
+}
+.tarot-mode .tarot-intro .tarot-note { color: var(--moon-muted); }
+.tarot-table-art {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  min-width: 0;
+  min-height: 0;
+  margin: 0;
+  justify-items: center;
+  align-content: center;
+  gap: 26px;
+  padding: clamp(36px,6vw,82px) 16px 31px;
+  border: 1px solid var(--moon-line);
+  border-radius: 12px;
+  background:
+    radial-gradient(ellipse at 50% 41%, var(--moon-halo), transparent 68%),
+    color-mix(in srgb, var(--moon-bg) 60%, var(--moon-panel));
+  perspective: none;
+}
+.tarot-table-art::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 12px;
+  pointer-events: none;
+  background:
+    linear-gradient(var(--moon-line), var(--moon-line)) left top / 24px 1px,
+    linear-gradient(var(--moon-line), var(--moon-line)) left top / 1px 24px,
+    linear-gradient(var(--moon-line), var(--moon-line)) right top / 24px 1px,
+    linear-gradient(var(--moon-line), var(--moon-line)) right top / 1px 24px,
+    linear-gradient(var(--moon-line), var(--moon-line)) left bottom / 24px 1px,
+    linear-gradient(var(--moon-line), var(--moon-line)) left bottom / 1px 24px,
+    linear-gradient(var(--moon-line), var(--moon-line)) right bottom / 24px 1px,
+    linear-gradient(var(--moon-line), var(--moon-line)) right bottom / 1px 24px;
+  background-repeat: no-repeat;
+}
+.tarot-orbit {
+  position: absolute;
+  z-index: -1;
+  inset: 44% auto auto 50%;
+  translate: -50% -50%;
+  width: min(81%, 465px);
+  aspect-ratio: 1;
+  border: 1px solid var(--moon-line);
+  border-radius: 50%;
+  pointer-events: none;
+  background:
+    linear-gradient(90deg, transparent calc(50% - .5px), var(--moon-line) 50%, transparent calc(50% + .5px)),
+    linear-gradient(0deg, transparent calc(50% - .5px), var(--moon-line) 50%, transparent calc(50% + .5px));
+}
+.tarot-orbit::before, .tarot-orbit::after {
+  content: "";
+  position: absolute;
+  inset: 9%;
+  border: 1px solid var(--moon-line);
+  border-radius: 50%;
+}
+.tarot-orbit::after {
+  inset: -4%;
+  border: 0;
+  background: repeating-conic-gradient(var(--moon-line) 0deg .45deg, transparent .45deg 6deg);
+  mask: radial-gradient(farthest-side, transparent calc(100% - 5px), #000 calc(100% - 4px) 99%, transparent);
+}
+.tarot-orbit i {
+  position: absolute;
+  inset: var(--star-y, 0%) auto auto var(--star-x, 50%);
+  width: 10px;
+  height: 10px;
+  translate: -50% -50%;
+  background: var(--gold);
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+.tarot-orbit i:nth-child(2) { --star-x: 100%; --star-y: 50%; }
+.tarot-orbit i:nth-child(3) { --star-y: 100%; }
+.tarot-orbit i:nth-child(4) { --star-x: 0%; --star-y: 50%; }
+#tarot-preview {
+  --px: 50;
+  --py: 50;
+  --hyp: 0;
+  width: clamp(192px, 21vw, 276px);
+  aspect-ratio: 5 / 7;
+  display: block;
+  position: relative;
+  cursor: pointer;
+  padding: 0;
+  border: 0;
+  background: none;
+  border-radius: 12px;
+  perspective: 880px;
+}
+#tarot-preview:focus-visible { outline: 2px solid var(--gold); outline-offset: 6px; }
+.tarot-display {
+  display: block;
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  aspect-ratio: auto;
+  border-radius: inherit;
+  transform-style: preserve-3d;
+  container-type: normal;
+  transform: rotateZ(var(--preview-lean, -5deg)) rotateX(var(--tilt-x, 0deg)) rotateY(var(--tilt-y, 0deg));
+  transition: transform .24s cubic-bezier(.2,.7,.25,1);
+  box-shadow: none;
+}
+.tarot-preview-back, .tarot-preview-front {
+  display: block;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  overflow: hidden;
+  isolation: isolate;
+  backface-visibility: hidden;
+}
+.tarot-preview-front {
+  transform: rotateY(180deg);
+  border: 1px solid #d5ab71;
+  background: #171326;
+  box-shadow: 0 15px 32px #08071090;
+}
+.tarot-preview-front img { width: 100%; height: 100%; object-fit: cover; display: block; }
+#tarot-preview[aria-pressed="true"] .tarot-display {
+  transform: rotateZ(var(--preview-lean, -5deg)) rotateX(var(--tilt-x, 0deg))
+    rotateY(calc(180deg + var(--tilt-y, 0deg)));
+}
+#tarot-preview .holo, #tarot-preview .glare { opacity: 0; transition: opacity .24s ease; }
+#tarot-preview .glaze { opacity: .35; }
+#tarot-preview:is(:hover, :focus-visible) .holo { opacity: calc(.22 + var(--hyp)*.36); }
+#tarot-preview:is(:hover, :focus-visible) .glare { opacity: calc(.24 + var(--hyp)*.27); }
+.tarot-table-art figcaption {
+  display: grid;
+  gap: 4px;
+  justify-items: center;
+  color: var(--moon-ink);
+  text-align: center;
+}
+.tarot-table-art figcaption b { font-size: 15px; font-weight: 650; }
+#tarot-preview-caption { color: var(--moon-muted); font-size: 14px; }
+#tarot-positions{position:absolute;inset:0;pointer-events:none}
+.tarot-position {
+  position:absolute;
+  left:calc(50% + var(--slot-x));
+  top:calc(50% + var(--slot-bottom) + clamp(12px,1.8vw,23px));
+  translate:-50% 0;
+  color:#ffebca;
+  font:750 clamp(13px,1.35vw,18px)/1.3 var(--moon-serif);
+  letter-spacing:.095em;
+  white-space:nowrap;
+  text-shadow:0 2px 6px #100a1c;
+}
+.tarot-card-title .tarot-orientation {
+  display: inline-flex;
+  justify-self: center;
+  align-items: center;
+  gap: .5em;
+  margin-block-start: .25em;
+  padding: .16em .68em;
+  border: 1px solid currentColor;
+  border-radius: 2em;
+  color: #f1d09d;
+  background: #533f282e;
+  font: 750 7.2cqw/1.18 var(--moon-serif);
+  letter-spacing: .11em;
+}
+.tarot-card-title .tarot-orientation.reversed {
+  color: #e1c8ee;
+  background: #4a36586b;
+}
+.tarot-orientation::before {
+  content: "";
+  width: .43em;
+  height: .43em;
+  border: solid currentColor;
+  border-width: 1px 0 0 1px;
+  rotate: 45deg;
+  translate: 0 .1em;
+}
+.tarot-orientation.reversed::before {
+  rotate: 225deg;
+  translate: 0 -.1em;
+}
+.tarot-card-title small { font-family: var(--moon-latin); font-weight: 600; letter-spacing: .10em; }
+.tarot-card-title b { letter-spacing: .07em; }
+
+@media (min-width: 761px) {
+  [data-tarot-theme="print"] .tarot-setup {
+    grid-template-columns: minmax(0, 1fr) minmax(0, .83fr);
+    grid-template-areas: "art title" "art form" "art note";
+  }
+  [data-tarot-theme="print"] .tarot-table-art { --preview-lean: 5deg; }
+  [data-tarot-theme="gallery"] .tarot-setup {
+    max-width: 850px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-areas: "title title" "art form" "note note";
+    gap: 40px;
+  }
+  [data-tarot-theme="gallery"] .tarot-intro-title { text-align: center; }
+  [data-tarot-theme="gallery"] .tarot-intro-title::before { margin-inline: auto; }
+  [data-tarot-theme="gallery"] .tarot-intro-title p { margin-bottom: 0; }
+  [data-tarot-theme="gallery"] .tarot-intro .tarot-note { text-align: center; margin: 0; }
+  [data-tarot-theme="gallery"] .tarot-table-art { --preview-lean: 0deg; padding: 34px 12px 15px; }
+  [data-tarot-theme="gallery"] #tarot-preview { width: clamp(160px,17vw,235px); }
+}
+@media (max-width: 760px) {
+  .tarot-setup {
+    width: min(calc(100% - 34px), 460px);
+    min-height: auto;
+    padding: 95px 0 26px;
+    grid-template-columns: 1fr;
+    grid-template-areas: "title" "art" "form" "note";
+    gap: 17px;
+  }
+  .tarot-intro-title::before { width: 26px; margin-bottom: 10px; }
+  .tarot-intro h2 { font-size: clamp(45px, 11vw, 62px); }
+  .tarot-intro-title p { margin: 8px 0 0; font-size: 15px; }
+  .tarot-table-art { display: grid; padding: 18px 10px 12px; gap: 9px; }
+  .tarot-orbit { width: min(60%, 165px); inset-block-start: 42%; }
+  #tarot-preview { width: clamp(94px, 27vw, 120px); }
+  .tarot-table-art figcaption { gap: 2px; }
+  .tarot-intro fieldset span { min-height: 75px; padding-inline: 11px; }
+  .tarot-intro fieldset b { padding-inline-end: 19px; }
+  .tarot-intro .tarot-note { margin: 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tarot-display, #tarot-preview .holo, #tarot-preview .glare,
+  .tarot-intro fieldset span, .tarot-intro .primary span { transition: none; }
+}
