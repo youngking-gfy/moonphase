@@ -162,19 +162,86 @@
     return line;
   }
 
-  function renderSpreadSummary(cards) {
-    const [situation, obstacle, next] = cards.map(({ card, reversed }) => {
-      const notes = readingNotes[card];
-      const [theme] = notes[reversed ? 3 : 1].split('、');
-      return { theme, action: notes[reversed ? 4 : 2] };
-    });
+  function questionFocus(question) {
+    if (/原因|为什么|为何|卡住|瓶颈/.test(question)) {
+      return '先回想最近一次遇到这个问题的具体经过，区分你观察到的情况和你推测的原因。';
+    }
+    if (/要不要|该不该|是否应该|值不值得|选哪个|二选一|还是|怎么选/.test(question)) {
+      return '把正在考虑的选项写下来，用同一个标准比较它们。优先查清最可能改变你判断的信息。';
+    }
+    if (/怎么|怎样|如何|准备|计划|安排|下一步/.test(question)) {
+      return '写下你希望看到的进展，再把它缩成今天或这周能尝试的一步。';
+    }
+    return question
+      ? '想一件和这个问题有关的近期小事。先写下发生了什么，再判断下面哪条提醒与你的经历最贴近。'
+      : '可以先选一件最近在意的事，再用下面的牌意回看你的处境。';
+  }
+
+  function renderOverallReading(item) {
+    const themes = item.cards.map(({ card, reversed }) => readingNotes[card][reversed ? 3 : 1].split('、')[0]);
+    const next = item.cards.at(-1);
     const summary = element('section', '', 'tarot-summary');
     summary.append(
-      element('h3', '把三张牌连起来'),
-      element('p', '先找一件与「' + situation.theme + '」有关的实际经历，再看看「' + obstacle.theme + '」是否影响了你的选择。把「' + next.theme + '」作为下一步的着力点。'),
-      readingLine('先做一个小动作', next.action)
+      element('h3', '整体评价'),
+      element('p', questionFocus(item.question)),
+      element('p', themes.length === 1
+        ? '这张牌把注意力引向「' + themes[0] + '」。回想有哪件事能印证这个提醒，也留意是否有与你的处境更相符的解释。'
+        : '从「' + themes[0] + '」回看现状，再检查「' + themes[1] + '」是否确实构成阻碍。如果你能在实际经历中找到对应，再用「' + themes[2] + '」思考下一步。'),
+      readingLine('可以先试', readingNotes[next.card][next.reversed ? 4 : 2])
     );
     return summary;
+  }
+
+  function buildAssistantPrompt(item) {
+    const cards = item.cards.map(({ card, reversed }, i) => {
+      const [name, , , upright, inverse] = deck[card];
+      const [, uprightThemes, uprightAction, reversedThemes, reversedAction] = readingNotes[card];
+      return '- ' + positions[item.cards.length][i] + ' · ' + name + '（' + (reversed ? '逆位' : '正位') + '）'
+        + '。主题为' + (reversed ? reversedThemes : uprightThemes) + '。'
+        + (reversed ? inverse : upright) + ' 可参考的行动是' + (reversed ? reversedAction : uprightAction);
+    });
+    return [
+      '请用中文帮我梳理下面的问题。把塔罗牌意当作反思线索，根据我提供的情况分析，不要把牌意当成事实或预测。',
+      '我的问题（按原文引用）',
+      JSON.stringify(item.question || '我还没有填写问题，请先问我想梳理哪件事。'),
+      '本次牌阵 · ' + (cards.length === 1 ? '单牌指引' : '三牌探索'),
+      ...cards,
+      '',
+      '请先用一两句话复述我想解决的问题，并分清已知事实、合理推测和需要补充的信息。如果缺少会影响结论的背景，请先问我最多三个具体问题。',
+      '信息足够时，请解释各张牌的牌位和正逆位怎样对应到我的问题，指出哪些线索有用、哪些不适用。若涉及选择，请比较选项的利弊、适用条件和风险。',
+      '最后给我 1–3 个可执行的下一步，说明先做什么、何时复查，以及用什么迹象判断是否需要调整。'
+    ].join('\n');
+  }
+
+  function renderAssistantPrompt(item) {
+    const section = element('section', '', 'tarot-summary tarot-assistant');
+    const prompt = document.createElement('textarea');
+    prompt.id = 'tarot-assistant-prompt';
+    prompt.rows = 7;
+    prompt.readOnly = true;
+    prompt.value = buildAssistantPrompt(item);
+    const button = element('button', '复制提示词', 'tarot-action');
+    button.type = 'button';
+    const status = element('p', '', 'tarot-note');
+    status.setAttribute('role', 'status');
+    button.addEventListener('click', async () => {
+      try {
+        await navigator.clipboard.writeText(prompt.value);
+        status.textContent = '已复制，可以粘贴到你的个人助理。';
+      } catch {
+        prompt.focus();
+        prompt.select();
+        status.textContent = '已选中提示词，请使用系统的复制功能。';
+      }
+    });
+    const label = element('label', '提示词预览', 'sr');
+    label.htmlFor = prompt.id;
+    section.append(
+      element('h3', '用个人助理继续咨询'),
+      element('p', '提示词包含本次问题和牌阵，复制后可粘贴到你的个人助理。分享前可以删去不想提供的信息。'),
+      label, prompt, button, status
+    );
+    return section;
   }
 
   function renderSources() {
@@ -200,7 +267,7 @@
   function renderReading(item, canSave) {
     show('本次解读');
     if (item.question) content.append(element('p', item.question, 'tarot-question'));
-    if (item.cards.length === 3) content.append(renderSpreadSummary(item.cards));
+    content.append(renderOverallReading(item));
     item.cards.forEach(({ card, reversed }, i) => {
       const [name, , , upright, inverse, prompt] = deck[card];
       const [symbolism, uprightThemes, uprightAction, reversedThemes, reversedAction, reversedPrompt] = readingNotes[card];
@@ -221,7 +288,7 @@
       section.append(icon, copy);
       content.append(section);
     });
-    content.append(renderSources());
+    content.append(renderAssistantPrompt(item), renderSources());
     if (!canSave) {
       const back = element('button', '返回记录', 'tarot-action');
       back.type = 'button';
